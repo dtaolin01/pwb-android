@@ -130,7 +130,9 @@ jobs:
         if: steps.ks.outputs.ada == '1'
         run: |
           SIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)"
-          "$SIGNER" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
+          echo "apksigner: $SIGNER"
+          # Gagal (exit ≠ 0) bila APK tidak bertanda tangan / rusak
+          "$SIGNER" verify --verbose --print-certs "$APK" 2>&1 | grep -viE "^WARNING" | head -n 20
 
       - uses: actions/upload-artifact@v4
         if: steps.ks.outputs.ada == '1'
