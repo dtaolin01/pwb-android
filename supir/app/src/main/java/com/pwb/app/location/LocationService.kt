@@ -54,6 +54,8 @@ import kotlin.coroutines.resume
  *            lokasi dikirim tiap 15 menit sebagai tanda HP masih aktif. Begitu truk bergerak lagi → JALAN.
  *  - HP TIDUR (Doze): GPS berhenti memberi update; alarm [DetakReceiver] tetap membangunkan
  *            layanan tiap ±15 menit untuk mengambil & mengirim 1 titik.
+ *  - DIBANGUNKAN: admin membuka peta → website mengirim sinyal Firebase ([PwbFcmService]) →
+ *            lokasi langsung dikirim & mode LIVE dimulai, walau aplikasi tertutup / HP tidur.
  * Internet putus → titik disimpan dulu di HP dan dikirim berurutan saat online lagi.
  */
 class LocationService : Service() {
@@ -68,6 +70,9 @@ class LocationService : Service() {
     private var meminta = false
     /** Interval GPS saat berjalan yang sedang dipakai (untuk tahu kalau pengaturan dari server berubah). */
     private var intervalAktif = 0
+
+    /** Menjaga CPU tetap hidup selama mode live (admin sedang melihat peta), maks. ±2,5 menit per perpanjangan. */
+    private var wakeLive: PowerManager.WakeLock? = null
 
     /** Titik acuan untuk mendeteksi truk diam / bergerak. */
     private var titikAcuan: Location? = null
@@ -97,6 +102,10 @@ class LocationService : Service() {
             detakSekarang()
             return START_STICKY
         }
+        if (intent?.action == ACTION_LIVE && running) {
+            liveSekarang()
+            return START_STICKY
+        }
 
         // Wajib segera tampilkan notifikasi (maks. 5 detik setelah layanan dimulai)
         val mulai = runCatching {
@@ -113,6 +122,7 @@ class LocationService : Service() {
         running = true
         if (!meminta) mintaLokasi(diam = false)
         DetakReceiver.jadwalkan(this)   // alarm tetap berbunyi walau HP tidur (Doze)
+        if (intent?.action == ACTION_LIVE) liveSekarang()
         return START_STICKY   // dimatikan sistem → Android menyalakannya lagi
     }
 
@@ -193,7 +203,7 @@ class LocationService : Service() {
                     is LocationSender.Hasil.Terkirim -> {
                         perbaruiNotifikasi()
                         // Server memulai / mengakhiri MODE LIVE, atau admin mengubah interval → pakai yang baru
-                        withContext(Dispatchers.Main) { sesuaikanInterval() }
+                        withContext(Dispatchers.Main) { sesuaikanInterval(); jagaLive() }
                     }
                     LocationSender.Hasil.Gagal -> perbaruiNotifikasi()   // tersimpan, dikirim saat online
                     LocationSender.Hasil.Keluar -> withContext(Dispatchers.Main) { berhenti() }
@@ -213,6 +223,54 @@ class LocationService : Service() {
             live > 0 && modeDiam -> mintaLokasi(diam = false)            // live dimulai saat truk diam
             !modeDiam && seharusnya != intervalAktif -> mintaLokasi(diam = false)
         }
+    }
+
+    /**
+     * Sinyal Firebase dari website: admin membuka peta. GPS langsung dipercepat ke interval live
+     * dan 1 titik diambil & dikirim sekarang juga (tidak menunggu update GPS berikutnya).
+     */
+    private fun liveSekarang() {
+        mintaLokasi(diam = false)
+        jagaLive()
+        perbaruiNotifikasi()
+
+        val wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pwb:bangun")
+            .apply { acquire(TimeUnit.SECONDS.toMillis(60)) }
+
+        scope.launch {
+            try {
+                val lokasi = ambilLokasiSekarang() ?: return@launch
+                titikTerkirim = lokasi
+                when (LocationSender.kirim(this@LocationService, lokasi)) {
+                    LocationSender.Hasil.Keluar -> withContext(Dispatchers.Main) { berhenti() }
+                    else -> perbaruiNotifikasi()
+                }
+            } finally {
+                if (wakeLock.isHeld) wakeLock.release()
+            }
+        }
+    }
+
+    /**
+     * Selama live, CPU dijaga tetap hidup supaya GPS & pengiriman tidak tertahan saat layar mati.
+     * Kunci habis sendiri ±2,5 menit setelah konfirmasi live terakhir dari server, jadi tidak
+     * menguras baterai bila peta sudah ditutup atau internet putus.
+     */
+    private fun jagaLive() {
+        if (Konfigurasi.liveDetik(this) > 0) {
+            val wl = wakeLive ?: (getSystemService(Context.POWER_SERVICE) as PowerManager)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pwb:live")
+                .apply { setReferenceCounted(false) }
+                .also { wakeLive = it }
+            wl.acquire(TimeUnit.SECONDS.toMillis(160))
+        } else {
+            lepasLive()
+        }
+    }
+
+    private fun lepasLive() {
+        wakeLive?.let { if (it.isHeld) it.release() }
     }
 
     /**
@@ -274,6 +332,7 @@ class LocationService : Service() {
     private fun berhenti() {
         running = false
         meminta = false
+        lepasLive()
         runCatching { client.removeLocationUpdates(callback) }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -292,6 +351,7 @@ class LocationService : Service() {
     override fun onDestroy() {
         running = false
         meminta = false
+        lepasLive()
         runCatching { client.removeLocationUpdates(callback) }
         scope.cancel()
         super.onDestroy()
@@ -365,6 +425,7 @@ class LocationService : Service() {
         private const val NOTIF_ID = 2001
         private const val ACTION_STOP = "com.pwb.app.STOP_PELACAKAN"
         private const val ACTION_DETAK = "com.pwb.app.DETAK_PELACAKAN"
+        private const val ACTION_LIVE = "com.pwb.app.LIVE_PELACAKAN"
         /** Mode live: kirim tiap truk berpindah ≥ 5 m (kira-kira tiap update GPS saat jalan). */
         private const val JARAK_LIVE_M = 5f
 
@@ -388,6 +449,22 @@ class LocationService : Service() {
             runCatching {
                 ContextCompat.startForegroundService(context, Intent(context, LocationService::class.java))
             }
+        }
+
+        /**
+         * Dipanggil sinyal Firebase (admin membuka peta). Pesan prioritas tinggi memberi izin
+         * sementara untuk menyalakan layanan dari latar belakang, jadi layanan yang sempat
+         * dimatikan HP pun ikut menyala lagi.
+         */
+        fun bangunkan(context: Context) {
+            if (!LocationWorker.hasLocationPermission(context) || !LocationSender.sudahLogin(context)) return
+            val intent = Intent(context, LocationService::class.java).setAction(ACTION_LIVE)
+            val ok = runCatching {
+                if (running) context.startService(intent)
+                else if (LocationWorker.izinLatarBelakang(context)) ContextCompat.startForegroundService(context, intent)
+                else error("tanpa izin lokasi sepanjang waktu")
+            }.isSuccess
+            if (!ok) LocationScheduler.sendNow(context)   // cadangan: kirim 1 titik lewat penjaga
         }
 
         /** Minta layanan yang sedang berjalan mengambil & mengirim lokasi sekarang (dari alarm detak). */
