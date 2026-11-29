@@ -36,7 +36,7 @@ object PushFirebase {
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Dipanggil saat aplikasi mulai ([com.pwb.app.PwbApp]) — sebelum pesan Firebase diproses. */
+    /** Dipanggil saat aplikasi mulai ([com.pwb.app.AplikasiPwb]) — sebelum pesan Firebase diproses. */
     fun inisialisasi(context: Context): Boolean {
         if (FirebaseApp.getApps(context).isNotEmpty()) return true
         val o = prefs(context).getString(KEY_OPSI, null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return false

@@ -3,7 +3,7 @@ package com.pwb.app
 import android.app.Application
 import com.pwb.app.location.PushFirebase
 
-class PwbApp : Application() {
+class AplikasiPwb : Application() {
     override fun onCreate() {
         super.onCreate()
         // Nyalakan Firebase dari nilai yang dikirim website (bila sudah diatur admin),
