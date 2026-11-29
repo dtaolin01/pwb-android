@@ -1,0 +1,12 @@
+# Jangan pernah commit kunci tanda tangan / password
+*.jks
+*.keystore
+keystore.properties
+local.properties
+**/build/
+**/.gradle/
+**/.idea/
+**/.kotlin/
+**/app/release/
+*.iml
+.DS_Store

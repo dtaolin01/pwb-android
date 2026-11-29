@@ -1,0 +1,139 @@
+# Build & tanda tangani APK PWB Supir / Admin / Checker, lalu unggah langsung ke website
+# (menu Update Aplikasi). HP memperbarui sendiri saat aplikasi dibuka.
+#
+# Berjalan otomatis bila kode di folder supir/, admin/, atau checker/ berubah di branch main.
+# Bisa juga dijalankan manual: tab Actions → "Build & unggah APK" → Run workflow.
+#
+# GitHub Secrets yang dibutuhkan (Settings → Secrets and variables → Actions):
+#   PWB_KEYSTORE_BASE64     isi pwb-keystore.jks dalam bentuk base64
+#   PWB_KEYSTORE_PASSWORD   password keystore
+#   PWB_KEY_PASSWORD        password key "pwb" (sering sama dengan password keystore)
+#   PWB_DEPLOY_TOKEN        token dari: sudo bash /var/www/ptpwb/vps/token-deploy.sh   (di VPS)
+name: Build & unggah APK
+
+on:
+  push:
+    branches: [main]
+    paths: ['supir/**', 'admin/**', 'checker/**', '.github/workflows/build-apk.yml']
+  workflow_dispatch:
+    inputs:
+      aplikasi:
+        description: 'Aplikasi yang dibuild'
+        type: choice
+        options: [semua, supir, admin, checker]
+        default: semua
+      unggah:
+        description: 'Unggah ke website setelah build'
+        type: boolean
+        default: true
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
+
+env:
+  SITUS: https://putrawijayaberjaya.com
+
+jobs:
+  cek:
+    runs-on: ubuntu-latest
+    outputs:
+      daftar: ${{ steps.pilih.outputs.daftar }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: pilih
+        name: Aplikasi yang berubah
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if [ "${{ inputs.aplikasi }}" = "semua" ]; then d='["supir","admin","checker"]'; else d='["${{ inputs.aplikasi }}"]'; fi
+          else
+            ubah="$(git diff --name-only HEAD~1 HEAD 2>/dev/null || git ls-files)"
+            if echo "$ubah" | grep -q '^.github/workflows/build-apk.yml'; then d='["supir","admin","checker"]'
+            else
+              d="$(for a in supir admin checker; do echo "$ubah" | grep -q "^$a/" && printf '"%s",' "$a"; done)"
+              d="[${d%,}]"
+            fi
+          fi
+          echo "daftar=$d" >> "$GITHUB_OUTPUT"
+          echo "Akan dibuild: $d"
+
+  build:
+    needs: cek
+    if: needs.cek.outputs.daftar != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.cek.outputs.daftar) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Siapkan keystore
+        env:
+          KS: ${{ secrets.PWB_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KS" ]; then echo "::error::Secret PWB_KEYSTORE_BASE64 belum diisi"; exit 1; fi
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/pwb.jks"
+
+      - name: Nomor versi
+        id: versi
+        run: |
+          case "${{ matrix.app }}" in
+            supir)   dasar=4.3 ;;
+            admin)   dasar=4.1 ;;
+            checker) dasar=2.1 ;;
+          esac
+          echo "code=$((1000 + ${{ github.run_number }}))" >> "$GITHUB_OUTPUT"
+          echo "name=$dasar.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Build APK rilis
+        working-directory: ${{ matrix.app }}
+        env:
+          PWB_KEYSTORE_FILE: ${{ runner.temp }}/pwb.jks
+          PWB_KEYSTORE_PASSWORD: ${{ secrets.PWB_KEYSTORE_PASSWORD }}
+          PWB_KEY_PASSWORD: ${{ secrets.PWB_KEY_PASSWORD }}
+          PWB_KEY_ALIAS: pwb
+          PWB_VERSION_CODE: ${{ steps.versi.outputs.code }}
+          PWB_VERSION_NAME: ${{ steps.versi.outputs.name }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          APK="$(ls app/build/outputs/apk/release/*.apk | head -n1)"
+          cp "$APK" "$RUNNER_TEMP/pwb-${{ matrix.app }}-${{ steps.versi.outputs.name }}.apk"
+          echo "APK=$RUNNER_TEMP/pwb-${{ matrix.app }}-${{ steps.versi.outputs.name }}.apk" >> "$GITHUB_ENV"
+
+      - name: Periksa tanda tangan
+        run: |
+          SIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)"
+          "$SIGNER" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pwb-${{ matrix.app }}-${{ steps.versi.outputs.name }}
+          path: ${{ env.APK }}
+          retention-days: 30
+
+      - name: Unggah ke website
+        if: github.event_name == 'push' || inputs.unggah
+        env:
+          TOKEN: ${{ secrets.PWB_DEPLOY_TOKEN }}
+          CATATAN: ${{ github.event.head_commit.message || 'Build manual' }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::warning::PWB_DEPLOY_TOKEN belum diisi — APK hanya tersedia di Artifacts"; exit 0; fi
+          kode=$(curl -sS -o hasil.json -w '%{http_code}' -X POST "$SITUS/api/deploy/aplikasi" \
+            -H "Accept: application/json" -H "X-Deploy-Token: $TOKEN" \
+            --form-string "aplikasi=${{ matrix.app }}" \
+            --form-string "catatan=$(echo "$CATATAN" | head -c 1500)" \
+            -F "file=@$APK;type=application/vnd.android.package-archive")
+          cat hasil.json; echo
+          [ "$kode" = "201" ] || { echo "::error::Unggah gagal (HTTP $kode)"; exit 1; }

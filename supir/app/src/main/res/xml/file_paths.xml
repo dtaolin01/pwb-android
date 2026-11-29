@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lokasi file yang boleh dibuka aplikasi lain lewat FileProvider -->
+<paths>
+    <!-- APK pembaruan (AppUpdater.kt) -->
+    <cache-path name="updates" path="updates/" />
+    <!-- Foto bukti dari kamera (FotoBukti.kt), dihapus setelah terkirim -->
+    <cache-path name="foto" path="foto/" />
+</paths>
