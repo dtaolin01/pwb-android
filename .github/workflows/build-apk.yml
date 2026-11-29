@@ -52,7 +52,7 @@ jobs:
             ubah="$(git diff --name-only HEAD~1 HEAD 2>/dev/null || git ls-files)"
             if echo "$ubah" | grep -q '^.github/workflows/build-apk.yml'; then d='["supir","admin","checker"]'
             else
-              d="$(for a in supir admin checker; do echo "$ubah" | grep -q "^$a/" && printf '"%s",' "$a"; done)"
+              d="$(for a in supir admin checker; do if echo "$ubah" | grep -q "^$a/"; then printf '"%s",' "$a"; fi; done)"
               d="[${d%,}]"
             fi
           fi
