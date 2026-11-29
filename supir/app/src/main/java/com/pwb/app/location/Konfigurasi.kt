@@ -61,6 +61,16 @@ object Konfigurasi {
             edit.putLong(KEY_LIVE_SAMPAI, if (live > 0) System.currentTimeMillis() + LIVE_BERLAKU_MS else 0L)
         }
         edit.apply()
+        // Nilai Firebase untuk sinyal "bangunkan HP" (diatur admin di website)
+        PushFirebase.sinkron(context, baru.optJSONObject("fcm"))
+    }
+
+    /** Sinyal Firebase dari website: admin membuka peta → live sekarang juga (tanpa menunggu kiriman berikutnya). */
+    fun aktifkanLive(context: Context, detik: Int) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_LIVE, detik.coerceIn(1, 30))
+            .putLong(KEY_LIVE_SAMPAI, System.currentTimeMillis() + LIVE_BERLAKU_MS)
+            .apply()
     }
 
     private const val KEY_LIVE = "live_detik"

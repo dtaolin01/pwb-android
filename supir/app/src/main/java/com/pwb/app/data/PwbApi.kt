@@ -156,6 +156,11 @@ object PwbApi {
     suspend fun hapusFoto(token: String, pesananId: Int, fotoId: Int): List<Foto> =
         daftarFoto(request("DELETE", "/pesanan/$pesananId/foto/$fotoId", token).optJSONArray("foto_bukti"))
 
+    /** Daftarkan token Firebase HP ini (untuk sinyal "bangunkan HP" saat admin membuka peta). */
+    suspend fun daftarFcm(token: String, fcmToken: String) {
+        request("POST", "/fcm", token, JSONObject().put("token", fcmToken))
+    }
+
     suspend fun logout(token: String) {
         runCatching { request("POST", "/logout", token, JSONObject()) }
     }
