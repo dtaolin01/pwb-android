@@ -54,6 +54,8 @@ android {
 dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("org.osmdroid:osmdroid-android:6.1.20")
+    // WebSocket ke server realtime PWB (peta armada langsung bergerak)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.compose.material:material-icons-extended")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
