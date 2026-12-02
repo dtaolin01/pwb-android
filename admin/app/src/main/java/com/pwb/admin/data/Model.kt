@@ -97,11 +97,26 @@ data class ArmadaTruk(
     val lama: Boolean,
     val zona: String?,
     val pesanan: ArmadaPesanan?,
+    val waktuMs: Long? = null,
 ) {
     val adaLokasi get() = lat != null && lng != null
 }
 
-data class Armada(val pabrik: PabrikInfo?, val truk: List<ArmadaTruk>, val diperbarui: String) {
+data class Armada(
+    val pabrik: PabrikInfo?,
+    val truk: List<ArmadaTruk>,
+    val diperbarui: String,
+    val realtime: RealtimeInfo? = null,
+) {
+    /** Posisi baru dari server realtime (diabaikan bila lebih lama dari yang sudah ada). */
+    fun denganLokasi(id: Int, lat: Double, lng: Double, waktuMs: Long): Armada? {
+        val lama = truk.firstOrNull { it.id == id } ?: return null
+        if ((lama.waktuMs ?: 0L) > waktuMs) return this
+        return copy(truk = truk.map {
+            if (it.id == id) it.copy(lat = lat, lng = lng, waktuMs = waktuMs, lama = false, waktuRelatif = "baru saja") else it
+        })
+    }
+
     companion object {
         fun dari(o: JSONObject) = Armada(
             pabrik = o.optJSONObject("pabrik")?.let { p ->
@@ -125,6 +140,7 @@ data class Armada(val pabrik: PabrikInfo?, val truk: List<ArmadaTruk>, val diper
                     waktuRelatif = t.teks("waktu_relatif"),
                     lama = t.optBoolean("lama", true),
                     zona = t.teks("zona"),
+                    waktuMs = if (t.isNull("waktu_ms")) null else t.optLong("waktu_ms"),
                     pesanan = t.optJSONObject("pesanan")?.let { p ->
                         ArmadaPesanan(
                             id = p.bulat("id"),
@@ -139,6 +155,10 @@ data class Armada(val pabrik: PabrikInfo?, val truk: List<ArmadaTruk>, val diper
                 )
             },
             diperbarui = o.optString("diperbarui"),
+            realtime = o.optJSONObject("realtime")?.let { r ->
+                val url = r.teks("url"); val token = r.teks("token")
+                if (url != null && token != null) RealtimeInfo(url, token) else null
+            },
         )
     }
 }

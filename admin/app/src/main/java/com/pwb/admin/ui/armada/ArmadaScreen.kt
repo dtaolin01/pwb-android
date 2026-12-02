@@ -54,6 +54,11 @@ import androidx.compose.ui.unit.sp
 import com.pwb.admin.data.AdminApi
 import com.pwb.admin.data.Armada
 import com.pwb.admin.data.ArmadaTruk
+import com.pwb.admin.data.KejadianRealtime
+import com.pwb.admin.data.Realtime
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.pwb.admin.ui.komponen.Aksi
 import com.pwb.admin.ui.komponen.ChipPilih
 import com.pwb.admin.ui.komponen.ChipStatus
@@ -85,14 +90,45 @@ fun ArmadaScreen() {
     var modeDaftar by remember { mutableStateOf(false) }
     var refit by remember { mutableStateOf(0) }
 
-    // MODE LIVE: selama layar ini terbuka, HP supir mengirim lokasi tiap 5 detik → segarkan tiap 5 detik
-    LaunchedEffect(Unit) { while (true) { delay(5_000); m.ulang() } }
+    // REALTIME: posisi truk didorong server begitu HP supir mengirim lokasi.
+    // Data lengkap (status pesanan, dll.) tiap 30 detik; tanpa realtime tiap 5 detik seperti dulu.
+    var tersambung by remember { mutableStateOf(false) }
+    var terakhirMuat by remember { mutableStateOf(0L) }
+    LaunchedEffect(m.versi) { terakhirMuat = System.currentTimeMillis() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000)
+            if (System.currentTimeMillis() - terakhirMuat >= (if (tersambung) 30_000L else 5_000L) - 200) m.ulang()
+        }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(Unit) {
+        // Hanya selama layar terlihat; aplikasi ke latar belakang → sambungan ditutup
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                Realtime.ikuti { m.data?.realtime }.collect { k ->
+                    when (k) {
+                        KejadianRealtime.Tersambung -> tersambung = true
+                        KejadianRealtime.Terputus -> tersambung = false
+                        KejadianRealtime.Segarkan -> m.ulang()
+                        is KejadianRealtime.Lokasi -> {
+                            val a = m.data
+                            val baru = a?.denganLokasi(k.id, k.lat, k.lng, k.waktuMs)
+                            if (baru == null) m.ulang() else if (baru !== a) m.data = baru
+                        }
+                    }
+                }
+            } finally {
+                tersambung = false
+            }
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(PwbBg)) {
         val a = m.data
         KepalaLayar(
             judul = "Peta Armada",
-            subjudul = a?.let { "${it.truk.size} truk · diperbarui ${it.diperbarui}" } ?: "Memuat…",
+            subjudul = a?.let { "${it.truk.size} truk · " + (if (tersambung) "● realtime" else "diperbarui ${it.diperbarui}") } ?: "Memuat…",
         ) {
             IconButton(onClick = { m.ulang() }) { Icon(Icons.Filled.Refresh, "Segarkan", tint = Color.White) }
             IconButton(onClick = { modeDaftar = !modeDaftar }) {
@@ -109,7 +145,7 @@ fun ArmadaScreen() {
                     Saring.Lama -> it.lama
                 }
             }
-            val tampilArmada = Armada(armada.pabrik, tampil, armada.diperbarui)
+            val tampilArmada = Armada(armada.pabrik, tampil, armada.diperbarui, armada.realtime)
 
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
