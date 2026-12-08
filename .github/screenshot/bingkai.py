@@ -44,6 +44,8 @@ def latar():
 for f in sorted(glob.glob(os.path.join(MASUK, '*.png'))):
     kode = os.path.splitext(os.path.basename(f))[0]
     hp = Image.open(f).convert('RGB')
+    # buang status bar emulator (jam/ikon sistem) supaya semua gambar seragam
+    hp = hp.crop((0, int(hp.height * 0.047), hp.width, hp.height))
     tinggi = 1500
     lebar = int(hp.width * tinggi / hp.height)
     hp = hp.resize((lebar, tinggi), Image.LANCZOS)
