@@ -1,5 +1,7 @@
 # Build & tanda tangani APK PWB Supir / Admin / Checker, lalu unggah langsung ke website
 # (menu Update Aplikasi). HP memperbarui sendiri saat aplikasi dibuka.
+# Juga membuat App Bundle (.aab) untuk Google Play Console (tab Actions → run → Artifacts,
+# berkas berawalan "PLAY-").
 #
 # Berjalan otomatis bila kode di folder supir/, admin/, atau checker/ berubah di branch main.
 # Bisa juga dijalankan manual: tab Actions → "Build & unggah APK" → Run workflow.
@@ -125,6 +127,11 @@ jobs:
           APK="$(ls app/build/outputs/apk/release/*.apk | head -n1)"
           cp "$APK" "$RUNNER_TEMP/pwb-${{ matrix.app }}-${{ steps.versi.outputs.name }}.apk"
           echo "APK=$RUNNER_TEMP/pwb-${{ matrix.app }}-${{ steps.versi.outputs.name }}.apk" >> "$GITHUB_ENV"
+          # App Bundle (.aab) untuk Google Play Console — kunci & nomor versi sama dengan APK
+          ./gradlew bundleRelease --no-daemon --stacktrace
+          AAB="$(ls app/build/outputs/bundle/release/*.aab | head -n1)"
+          cp "$AAB" "$RUNNER_TEMP/pwb-${{ matrix.app }}-${{ steps.versi.outputs.name }}.aab"
+          echo "AAB=$RUNNER_TEMP/pwb-${{ matrix.app }}-${{ steps.versi.outputs.name }}.aab" >> "$GITHUB_ENV"
 
       - name: Periksa tanda tangan
         if: steps.ks.outputs.ada == '1'
@@ -140,6 +147,14 @@ jobs:
           name: pwb-${{ matrix.app }}-${{ steps.versi.outputs.name }}
           path: ${{ env.APK }}
           retention-days: 30
+
+      # Untuk Google Play Console → Release → "Upload app bundle"
+      - uses: actions/upload-artifact@v4
+        if: steps.ks.outputs.ada == '1'
+        with:
+          name: PLAY-pwb-${{ matrix.app }}-${{ steps.versi.outputs.name }}-aab
+          path: ${{ env.AAB }}
+          retention-days: 90
 
       - name: Unggah ke website
         if: steps.ks.outputs.ada == '1' && (github.event_name == 'push' || inputs.unggah)
