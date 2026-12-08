@@ -7,7 +7,7 @@ os.makedirs(KELUAR, exist_ok=True)
 
 JUDUL = {
     'supir-1-beranda':     'Pesanan & rute\ndalam satu layar',
-    'supir-2-detail':      'Rincian muatan\ndan tujuan kirim',
+    'supir-2-peta':        'Posisi truk & rute\nmenuju tujuan',
     'supir-3-foto-bukti':  'Foto bukti dengan\ntanggal, jam & alamat',
     'supir-3b-bawah':      'Selesaikan pesanan\nsetelah barang diterima',
     'supir-4-login':       'Masuk cukup dengan\nnomor HP & plat truk',
