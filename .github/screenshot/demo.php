@@ -44,9 +44,9 @@ foreach ($nama as $i => $n) {
     $s = Supir::create(['nama' => $n, 'telepon' => '0812000000'.$i]);
     $t = Truck::create(['plat' => $plat[$i], 'jenis' => $i % 2 ? 'Fuso' : 'Tronton', 'kapasitas_ton' => $i % 2 ? 15 : 25,
         'supir_id' => $s->id, 'status' => $status[$i] ? 'digunakan' : 'tersedia']);
-    $w = now()->subMinutes(2 + $i * 9);
+    $w = now()->subMinutes(1 + $i);
     if ($status[$i]) {
-        $c = $pelanggan[$i % 3];
+        $c = $i === 2 ? $pelanggan[0] : $pelanggan[$i % 3];   // Dedi: Samarinda → Balikpapan (lewat SPBU KM 36)
         $p = Pengiriman::create(['no_resi' => 'PWB-'.now()->format('Ymd').'-000'.($i + 1), 'pelanggan_id' => $c->id, 'truck_id' => $t->id,
             'asal' => 'Samarinda', 'asal_lat' => -0.5990, 'asal_lng' => 117.2000,
             'tujuan' => $c->kota, 'tujuan_lat' => $c->lat, 'tujuan_lng' => $c->lng,
