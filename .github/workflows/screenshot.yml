@@ -1,0 +1,91 @@
+# Screenshot Google Play untuk PWB Supir / Admin / Checker.
+# Aplikasi versi uji dijalankan di emulator Android dengan salinan website berisi DATA CONTOH
+# (database SQLite baru) — data PWB yang asli tidak disentuh.
+# Hasil: tab Actions → run ini → Artifacts → "screenshot-play".
+name: Screenshot Play Store
+
+on:
+  workflow_dispatch:
+
+jobs:
+  screenshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: dtaolin01/ptpwb
+          path: web
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: gd, sqlite3, pdo_sqlite, intl, exif, zip
+          tools: composer
+
+      - name: Website contoh (data fiktif)
+        working-directory: web
+        run: |
+          composer install --no-dev --no-interaction --no-progress --prefer-dist --ignore-platform-req=php
+          cp .env.example .env
+          sed -i '/^DB_/d; /^APP_URL=/d; /^CACHE_STORE=/d; /^SESSION_DRIVER=/d; /^QUEUE_CONNECTION=/d; /^MAIL_MAILER=/d' .env
+          printf 'DB_CONNECTION=sqlite\nDB_DATABASE=%s/database/demo.sqlite\nAPP_URL=http://10.0.2.2:8000\nCACHE_STORE=file\nSESSION_DRIVER=file\nQUEUE_CONNECTION=sync\nMAIL_MAILER=log\n' "$PWD" >> .env
+          php artisan key:generate --force
+          touch database/demo.sqlite
+          php artisan migrate --force
+          php ../.github/screenshot/demo.php "$PWD"
+          PHP_CLI_SERVER_WORKERS=8 nohup php artisan serve --host=0.0.0.0 --port=8000 > /tmp/serve.log 2>&1 &
+          sleep 4
+          curl -sf -o /dev/null http://127.0.0.1:8000/ && echo "Website contoh jalan"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build aplikasi versi uji (→ website contoh)
+        run: |
+          for a in supir admin checker; do
+            grep -rl "https://putrawijayaberjaya.com" $a/app/src/main/java | xargs sed -i 's#https://putrawijayaberjaya.com#http://10.0.2.2:8000#g'
+            sed -i '0,/<application/s//<application android:usesCleartextTraffic="true"/' $a/app/src/main/AndroidManifest.xml
+            (cd $a && chmod +x gradlew && ./gradlew assembleDebug --no-daemon -q)
+          done
+          echo "APK_SUPIR=$(ls $PWD/supir/app/build/outputs/apk/debug/*.apk | head -n1)" >> "$GITHUB_ENV"
+          echo "APK_ADMIN=$(ls $PWD/admin/app/build/outputs/apk/debug/*.apk | head -n1)" >> "$GITHUB_ENV"
+          echo "APK_CHECKER=$(ls $PWD/checker/app/build/outputs/apk/debug/*.apk | head -n1)" >> "$GITHUB_ENV"
+
+      - name: Aktifkan KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Jalankan di emulator & ambil screenshot
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/screenshot/jalan.sh
+
+      - name: Bingkai untuk Play Store (1080x1920)
+        run: |
+          pip install --quiet pillow
+          sudo apt-get install -y -qq fonts-inter >/dev/null || true
+          python3 .github/screenshot/bingkai.py screenshot/mentah screenshot/play
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot-play
+          path: |
+            screenshot/
+            /tmp/serve.log
+          retention-days: 30
