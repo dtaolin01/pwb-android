@@ -23,7 +23,7 @@ bersih() {
 }
 foto()  { sleep "${2:-2}"; bersih; adb exec-out screencap -p > "$OUT/$1.png"; echo "📸 $1"; }
 ketuk() { bersih; dump; local xy; xy="$(python3 "$D/cari.py" "$1" /tmp/ui.xml)" || { echo "⚠ '$1' tidak ditemukan"; return 1; }; adb shell input tap $xy; }
-geser() { bersih; adb shell input swipe 540 1750 540 "${1:-800}" 700; }
+geser() { bersih; adb shell input swipe 540 "${2:-1750}" 540 "${1:-800}" 800; }
 buka()  { adb shell monkey -p "$1" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; }
 prefs() { # paket berkas isi-xml
   adb shell am force-stop "$1"
@@ -58,9 +58,9 @@ J="$(login /api/supir/login '{"telepon":"08120000002","plat":"KT9012EF"}')"
 TOKEN="$(echo "$J" | nilai "['token']")"
 prefs $P pwb_session "$(xml "<string name=\"token\">$TOKEN</string><string name=\"nama_supir\">Dedi Kurniawan</string><string name=\"plat\">KT 9012 EF</string>")"
 buka $P; foto supir-1-beranda 14
-geser 700; foto supir-2-detail 3
-geser 500; foto supir-3-foto-bukti 3
-geser 300; foto supir-3b-bawah 2
+# geser dari bagian kartu (bukan peta, supaya halaman yang bergulir)
+geser 250 1350; foto supir-2-peta 3
+geser 250 1350; geser 250 1350; foto supir-3-foto-bukti 3
 adb shell am force-stop $P
 
 # ---------------- PWB ADMIN ----------------

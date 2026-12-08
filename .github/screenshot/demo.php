@@ -81,6 +81,14 @@ $admin = User::forceCreate(['username' => 'admin', 'email' => 'admin@contoh.id',
 foreach ([['pabrik', 'KT 5678 CD masuk area pabrik', 'Siap muat 450 sak Semen Conch.'], ['status', 'KT 9012 EF dalam perjalanan', 'Menuju PT Maju Jaya Konstruksi, Balikpapan.']] as [$j, $ju, $is]) {
     rescue(fn () => AdminNotifikasi::create(['jenis' => $j, 'judul' => $ju, 'isi' => $is]), report: false);
 }
+// Notifikasi pabrik untuk aplikasi Checker
+foreach ([['mendekati', 1, 'KT 5678 CD mendekati pabrik', 'Ahmad Fauzi · ±2,1 km lagi · 300 sak Semen Conch 50kg, 150 sak Semen Conch 40kg', 2100, 3],
+          ['masuk', 0, 'KT 1234 AB masuk area pabrik', 'Budi Santoso · siap muat 400 sak Semen Conch 50kg', null, 7],
+          ['keluar', 3, 'KT 3456 GH keluar pabrik', 'Agus Pratama · menuju PT Maju Jaya Konstruksi, Balikpapan', null, 26]] as [$jn, $ti, $ju, $ps, $jr, $mnt]) {
+    $tr = Truck::orderBy('id')->skip($ti)->first();
+    rescue(fn () => App\Models\NotifikasiPabrik::create(['jenis' => $jn, 'truck_id' => $tr->id, 'pengiriman_id' => $tr->pengiriman()->latest('id')->value('id'),
+        'plat' => $tr->plat, 'nama_supir' => $tr->supir?->nama, 'judul' => $ju, 'pesan' => $ps, 'jarak_m' => $jr, 'waktu' => now()->subMinutes($mnt)]), report: false);
+}
 Checker::create(['nama' => 'Pak Rahmat', 'telepon' => '081311112222', 'pin' => '123456']);
 
 echo json_encode(['supir_telepon' => $s->telepon, 'supir_plat' => $t->plat]), "\n";
