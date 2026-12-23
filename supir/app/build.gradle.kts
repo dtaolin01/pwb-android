@@ -3,6 +3,11 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Build untuk Google Play (PWB_PLAY=1, dipakai saat membuat .aab): tanpa izin memasang aplikasi
+// dan tanpa update sendiri dari website, karena Google Play melarang aplikasi memperbarui dirinya
+// di luar Play Store. APK dari website tetap bisa update sendiri seperti biasa.
+val untukPlay = System.getenv("PWB_PLAY") == "1"
+
 android {
     namespace = "com.pwb.app"
     compileSdk {
@@ -16,6 +21,8 @@ android {
         // Build otomatis GitHub memberi nomor versi sendiri (PWB_VERSION_CODE / PWB_VERSION_NAME)
         versionCode = System.getenv("PWB_VERSION_CODE")?.toIntOrNull() ?: 12
         versionName = System.getenv("PWB_VERSION_NAME") ?: "4.2.0"
+
+        buildConfigField("boolean", "UPDATE_SENDIRI", (!untukPlay).toString())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -34,6 +41,11 @@ android {
         }
     }
 
+    // Versi Play: hapus izin REQUEST_INSTALL_PACKAGES lewat manifest tambahan
+    if (untukPlay) {
+        sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
+    }
+
     buildTypes {
         release {
             if (ciKeystore != null) signingConfig = signingConfigs.getByName("pwbCi")
@@ -47,6 +59,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 }

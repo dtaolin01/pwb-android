@@ -128,8 +128,12 @@ jobs:
           cp "$APK" "$RUNNER_TEMP/pwb-${{ matrix.app }}-${{ steps.versi.outputs.name }}.apk"
           echo "APK=$RUNNER_TEMP/pwb-${{ matrix.app }}-${{ steps.versi.outputs.name }}.apk" >> "$GITHUB_ENV"
           # App Bundle (.aab) untuk Google Play Console — kunci & nomor versi sama dengan APK
-          ./gradlew bundleRelease --no-daemon --stacktrace
+          # Versi Play (PWB_PLAY=1): tanpa izin memasang APK & tanpa update sendiri (kebijakan Google Play)
+          PWB_PLAY=1 ./gradlew bundleRelease --no-daemon --stacktrace
           AAB="$(ls app/build/outputs/bundle/release/*.aab | head -n1)"
+          if unzip -p "$AAB" base/manifest/AndroidManifest.xml | grep -aq REQUEST_INSTALL_PACKAGES; then
+            echo "::error::.aab untuk Play masih berisi izin REQUEST_INSTALL_PACKAGES"; exit 1
+          fi
           cp "$AAB" "$RUNNER_TEMP/pwb-${{ matrix.app }}-${{ steps.versi.outputs.name }}.aab"
           echo "AAB=$RUNNER_TEMP/pwb-${{ matrix.app }}-${{ steps.versi.outputs.name }}.aab" >> "$GITHUB_ENV"
 
