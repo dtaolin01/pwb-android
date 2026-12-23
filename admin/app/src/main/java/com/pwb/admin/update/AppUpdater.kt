@@ -197,6 +197,11 @@ private const val JEDA_CEK_MS = 30 * 60 * 1000L
  */
 @Composable
 fun UpdateGate(content: @Composable () -> Unit) {
+    // Versi Google Play: update lewat Play Store, bukan dari website
+    if (!com.pwb.admin.BuildConfig.UPDATE_SENDIRI) {
+        content()
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
