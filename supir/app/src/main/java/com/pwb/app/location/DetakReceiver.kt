@@ -10,7 +10,7 @@ import android.os.SystemClock
 import java.util.concurrent.TimeUnit
 
 /**
- * "Detak" tiap ±15 menit lewat AlarmManager yang TETAP berbunyi walau HP sedang tidur (Doze).
+ * "Detak" tiap ±10 menit lewat AlarmManager yang TETAP berbunyi walau HP sedang tidur (Doze).
  *
  * Kenapa perlu: saat HP lama diam (mis. di meja / truk parkir), Android masuk mode tidur dalam
  * dan berhenti memberi update GPS, sehingga lokasi tidak terkirim. Alarm ini membangunkan
@@ -34,7 +34,9 @@ class DetakReceiver : BroadcastReceiver() {
 
     companion object {
         private const val REQ = 3001
-        private val JEDA_MS = TimeUnit.MINUTES.toMillis(15)
+        private val JEDA_MS = TimeUnit.MINUTES.toMillis(10)
+        /** Layanan baru saja dimatikan HP → coba nyalakan lagi secepatnya. */
+        private val JEDA_CEPAT_MS = TimeUnit.MINUTES.toMillis(1)
 
         private fun pendingIntent(context: Context, buat: Boolean): PendingIntent? {
             val flag = PendingIntent.FLAG_IMMUTABLE or
@@ -42,16 +44,29 @@ class DetakReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(context, REQ, Intent(context, DetakReceiver::class.java), flag)
         }
 
-        /** Jadwalkan detak berikutnya (menggantikan jadwal sebelumnya). */
-        fun jadwalkan(context: Context) {
+        /**
+         * Jadwalkan detak berikutnya (menggantikan jadwal sebelumnya).
+         * [cepat] = ±1 menit lagi, dipakai saat layanan pelacakan dimatikan HP.
+         *
+         * Alarm TEPAT waktu dipakai kalau HP mengizinkan: hanya alarm jenis ini (dan pengecualian
+         * baterai) yang boleh menyalakan lagi layanan lokasi dari latar belakang di Android 12+.
+         */
+        fun jadwalkan(context: Context, cepat: Boolean = false) {
             val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val pi = pendingIntent(context, buat = true) ?: return
-            val waktu = SystemClock.elapsedRealtime() + JEDA_MS
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                // Boleh berbunyi saat Doze, tidak perlu izin alarm tepat waktu
+            val waktu = SystemClock.elapsedRealtime() + if (cepat) JEDA_CEPAT_MS else JEDA_MS
+            val tepat = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms())
+            runCatching {
+                when {
+                    tepat -> am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, waktu, pi)
+                    // Boleh berbunyi saat Doze, tidak perlu izin alarm tepat waktu
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ->
+                        am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, waktu, pi)
+                    else -> am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, waktu, pi)
+                }
+            }.onFailure {
                 am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, waktu, pi)
-            } else {
-                am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, waktu, pi)
             }
         }
 

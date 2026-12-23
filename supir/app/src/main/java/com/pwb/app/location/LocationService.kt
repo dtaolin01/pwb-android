@@ -68,6 +68,8 @@ class LocationService : Service() {
 
     private var modeDiam = false
     private var meminta = false
+    /** true = dihentikan dengan sengaja (logout / izin dicabut), bukan dimatikan HP. */
+    private var dihentikan = false
     /** Interval GPS saat berjalan yang sedang dipakai (untuk tahu kalau pengaturan dari server berubah). */
     private var intervalAktif = 0
 
@@ -120,9 +122,11 @@ class LocationService : Service() {
         }
 
         running = true
+        dihentikan = false
         if (!meminta) mintaLokasi(diam = false)
         DetakReceiver.jadwalkan(this)   // alarm tetap berbunyi walau HP tidur (Doze)
         if (intent?.action == ACTION_LIVE) liveSekarang()
+        if (intent?.action == ACTION_DETAK) detakSekarang()
         return START_STICKY   // dimatikan sistem → Android menyalakannya lagi
     }
 
@@ -279,7 +283,13 @@ class LocationService : Service() {
      */
     private fun detakSekarang() {
         perbaruiNotifikasi()
-        if (LocationSender.menitSejakKirimTerakhir(this) < 12) return
+
+        // GPS "macet": layanan hidup tapi tidak ada update lagi (sering terjadi setelah HP tidur lama
+        // atau GPS sempat dimatikan-nyalakan) → pasang ulang permintaan lokasi.
+        val menitTanpaGps = (System.currentTimeMillis() - LocationSender.waktuGpsTerakhir(this)) / 60_000
+        if (!meminta || menitTanpaGps >= (if (modeDiam) 20 else 8)) mintaLokasi(diam = modeDiam && Konfigurasi.liveDetik(this) == 0)
+
+        if (LocationSender.menitSejakKirimTerakhir(this) < 9) return
 
         val wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pwb:detak")
@@ -330,6 +340,7 @@ class LocationService : Service() {
     }
 
     private fun berhenti() {
+        dihentikan = true
         running = false
         meminta = false
         lepasLive()
@@ -345,6 +356,7 @@ class LocationService : Service() {
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
         LocationScheduler.sendNow(applicationContext)
+        DetakReceiver.jadwalkan(applicationContext, cepat = true)
         super.onTaskRemoved(rootIntent)
     }
 
@@ -354,6 +366,13 @@ class LocationService : Service() {
         lepasLive()
         runCatching { client.removeLocationUpdates(callback) }
         scope.cancel()
+        // Dimatikan HP (bukan logout) → nyalakan lagi ±1 menit lagi + penjaga kirim lokasi sekarang
+        if (!dihentikan && LocationSender.sudahLogin(applicationContext)) {
+            runCatching {
+                DetakReceiver.jadwalkan(applicationContext, cepat = true)
+                LocationScheduler.sendNow(applicationContext)
+            }
+        }
         super.onDestroy()
     }
 
@@ -465,6 +484,21 @@ class LocationService : Service() {
                 else error("tanpa izin lokasi sepanjang waktu")
             }.isSuccess
             if (!ok) LocationScheduler.sendNow(context)   // cadangan: kirim 1 titik lewat penjaga
+        }
+
+        /**
+         * Sinyal Firebase "detak" dari website (lokasi truk sudah lama tidak masuk): nyalakan lagi
+         * layanan bila sempat dimatikan HP, lalu ambil & kirim 1 titik. Tanpa mode live (hemat baterai).
+         */
+        fun bangunkanDetak(context: Context) {
+            if (!LocationWorker.hasLocationPermission(context) || !LocationSender.sudahLogin(context)) return
+            val intent = Intent(context, LocationService::class.java).setAction(ACTION_DETAK)
+            val ok = runCatching {
+                if (running) context.startService(intent)
+                else if (LocationWorker.izinLatarBelakang(context)) ContextCompat.startForegroundService(context, intent)
+                else error("tanpa izin lokasi sepanjang waktu")
+            }.isSuccess
+            if (!ok) LocationScheduler.sendNow(context)
         }
 
         /** Minta layanan yang sedang berjalan mengambil & mengirim lokasi sekarang (dari alarm detak). */

@@ -7,6 +7,8 @@ import com.google.firebase.messaging.RemoteMessage
  * Menerima sinyal dari website (lihat App\Support\Live di server).
  * Pesan data {tipe: "live", detik: 5} = admin sedang membuka peta → kirim lokasi sekarang
  * dan tiap beberapa detik, walau aplikasi tertutup atau HP sedang tidur.
+ * Pesan data {tipe: "detak"} = website melihat lokasi truk ini sudah lama tidak masuk →
+ * nyalakan lagi pelacakan (kalau sempat dimatikan HP) dan kirim 1 titik sekarang.
  */
 class PwbFcmService : FirebaseMessagingService() {
 
@@ -18,6 +20,7 @@ class PwbFcmService : FirebaseMessagingService() {
                 Konfigurasi.aktifkanLive(this, detik)
                 LocationService.bangunkan(this)
             }
+            "detak" -> LocationService.bangunkanDetak(this)
         }
     }
 

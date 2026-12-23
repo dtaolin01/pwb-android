@@ -89,12 +89,13 @@ object PwbApi {
         val adaPesanan: Boolean,
     )
 
-    suspend fun kirimLokasi(token: String, lat: Double, lng: Double, akurasi: Float?, waktuMillis: Long): HasilLokasi {
+    suspend fun kirimLokasi(token: String, lat: Double, lng: Double, akurasi: Float?, waktuMillis: Long, kondisi: JSONObject? = null): HasilLokasi {
         val body = JSONObject()
             .put("lat", lat)
             .put("lng", lng)
             .put("waktu", waktuMillis)
         if (akurasi != null) body.put("akurasi", akurasi.toDouble())
+        if (kondisi != null) body.put("kondisi", kondisi)
         val json = request("POST", "/lokasi", token, body)
         return HasilLokasi(
             intervalMenit = json.optInt("interval_menit", 30),

@@ -56,6 +56,26 @@ object Kesiapan {
         return pm.isIgnoringBatteryOptimizations(c.packageName)
     }
 
+    /**
+     * Kondisi HP yang dilaporkan ke website bersama lokasi, supaya admin bisa melihat di Peta Armada
+     * KENAPA lokasi truk berhenti (izin, GPS, penghemat baterai, dsb.).
+     */
+    fun laporan(c: Context, layanan: Boolean): org.json.JSONObject {
+        val pm = c.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val am = c.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val versi = runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull()
+        return org.json.JSONObject()
+            .put("izin_latar", sepanjangWaktu(c))
+            .put("gps", gpsHpAktif(c))
+            .put("baterai_bebas", bateraiBebas(c))
+            .put("hemat_daya", pm.isPowerSaveMode)
+            .put("layanan", layanan)
+            .put("dibatasi", Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && am.isBackgroundRestricted)
+            .put("versi", versi ?: "?")
+            .put("hp", (Build.MANUFACTURER + " " + Build.MODEL).take(60))
+            .put("android", Build.VERSION.RELEASE)
+    }
+
     /** HP yang terkenal mematikan aplikasi di latar belakang → perlu "Mulai otomatis" manual. */
     fun hpAgresif(): Boolean {
         val m = Build.MANUFACTURER.lowercase()

@@ -55,7 +55,9 @@ object LocationSender {
                     lat = titik.getDouble("lat"),
                     lng = titik.getDouble("lng"),
                     akurasi = if (titik.has("akurasi")) titik.getDouble("akurasi").toFloat() else null,
-                    waktuMillis = titik.getLong("waktu")
+                    waktuMillis = titik.getLong("waktu"),
+                    // Kondisi HP cukup dikirim bersama titik terbaru (bukan tiap titik antrean)
+                    kondisi = if (jumlahAntrean(context) <= 1) runCatching { Kesiapan.laporan(context, LocationService.running) }.getOrNull() else null
                 )
                 hapusPertama(context)
                 prefs(context).edit().putLong(KEY_TERAKHIR, System.currentTimeMillis()).apply()
